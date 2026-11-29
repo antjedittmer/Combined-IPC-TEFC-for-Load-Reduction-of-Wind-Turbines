@@ -12,7 +12,13 @@ function Results = optimizeIPC_PI_RateLimits(opts)
 %   largest relative change of the blade root DELs (RootMyc1..3, Woehler
 %   exponent 8) compared to the baseline. The DELs are computed directly
 %   from the Simulink output (rainflow, 1 Hz equivalent), so MCrunch and
-%   Excel are not required.
+%   Excel are not required. With opts.TowerWeight = w > 0 the cost is the
+%   weighted mean (1 - w)*max(RootMyc) + w*TwrBsMyt (relative changes,
+%   Woehler exponents 8 and 3), e.g. w = 10/11. fmincon options:
+%   TowerTopConstraint (also tower top), TowerConstraintExp (3 or 4),
+%   ActMax (actuator power ratio C_Act of the thesis <= ActMax),
+%   ConstraintTol. With several wind files, cost and constraints use the
+%   worst wind file.
 %
 %   With opts.Optimizer = "fmincon" (SQP, finite differences) the same cost
 %   is minimized subject to the constraint that the relative change of the
@@ -52,7 +58,8 @@ function Results = optimizeIPC_PI_RateLimits(opts)
 %   opts.GainScheduling schedules the IPC K_P and K_I over the collective
 %   pitch command, as the gain scheduling of the baseline pitch controller:
 %   a struct with PitchAngles (rad, breakpoints), FactorP and FactorI
-%   (factors for K_P and K_I, clipped outside the breakpoints). Default []:
+%   (factors for K_P and K_I, clipped outside the breakpoints) and optionally
+%   FactorTEF (factor for the TEF K_P on the same breakpoints). Default []:
 %   no scheduling (factor 1), i.e. the model behaves as without it.
 %
 %   Start from the Main folder, e.g.
@@ -87,9 +94,21 @@ def.IPCGains      = [1.0959 0.2504];                                        % fi
 def.TEF_K_I       = 0;                                                      % TEF K_I (not optimized, except for "TEF_KPKI")
 def.TEFKDScale    = 0.01;                                                   % TEF_KPKD: K_D = x(2)*TEFKDScale
 def.GainScheduling = [];                                                  % IPC gain scheduling (PitchAngles, FactorP, FactorI), [] = off
+def.TStartCost    = [];                                                    % s, start of the cost window ([] = TStartLog)
+def.EvalDEL       = false;                                                 % also the evaluation DELs (Woehler 10/4 from TStartEval, tower top)
+def.TStartEval    = 60;                                                    % s, start of the evaluation DEL window (EvalDEL)
+def.TowerWeight   = 0;                                                     % weight w of the tower base DEL in the cost (0: worst blade only)
+def.TowerTopConstraint = false;                                            % fmincon: also tower top DEL YawBrMyp <= TowerMaxRelDEL (needs EvalDEL)
+def.ConstraintTol = 1e-3;                                                  % fmincon: constraint tolerance (relative DEL change)
+def.TowerConstraintExp = 3;                                                % fmincon: Woehler exponent of the tower constraints (3: cost window, 4: evaluation DELs, needs EvalDEL)
+def.ActMax        = Inf;                                                   % fmincon: max. actuator power ratio C_Act (needs EvalDEL; Inf = no constraint)
 fn = fieldnames(def);
 for k = 1:numel(fn)
     if ~isfield(opts, fn{k}), opts.(fn{k}) = def.(fn{k}); end
+end
+if isempty(opts.TStartCost), opts.TStartCost = opts.TStartLog; end
+if opts.TStartCost < opts.TStartLog || (opts.EvalDEL && opts.TStartEval < opts.TStartLog)
+    error('TStartCost and TStartEval must not be before TStartLog (start of the FAST output).');
 end
 
 %% Paths and input files
@@ -152,8 +171,15 @@ SimConfig.controller.TEF.G   = 0;
 SimConfig.controller.IPC.K_D = 0;
 if isempty(opts.GainScheduling)
     SimConfig.controller.IPC.GS = struct('PitchAngles', [0 1], 'FactorP', [1 1], 'FactorI', [1 1]);
+    SimConfig.controller.TEF.GS = struct('PitchAngles', [0 1], 'FactorP', [1 1]);
 else
-    SimConfig.controller.IPC.GS = opts.GainScheduling;
+    gs = opts.GainScheduling;
+    SimConfig.controller.IPC.GS = struct('PitchAngles', gs.PitchAngles, 'FactorP', gs.FactorP, 'FactorI', gs.FactorI);
+    if isfield(gs, 'FactorTEF')                                            % TEF K_P factor on the same breakpoints
+        SimConfig.controller.TEF.GS = struct('PitchAngles', gs.PitchAngles, 'FactorP', gs.FactorTEF);
+    else
+        SimConfig.controller.TEF.GS = struct('PitchAngles', [0 1], 'FactorP', [1 1]);
+    end
 end
 
 assignin('base', 'TMax', opts.TMax);
@@ -221,7 +247,7 @@ for r = 1:numel(opts.RateLimits)
             % Blade root DEL as cost, the tower DEL must not get worse
             fcOpts = optimoptions('fmincon', 'Algorithm', 'sqp', 'Display', 'iter', ...
                 'MaxFunctionEvaluations', opts.MaxFunEvals, 'StepTolerance', opts.TolX, ...
-                'OptimalityTolerance', opts.TolFun, 'ConstraintTolerance', 1e-3, ...
+                'OptimalityTolerance', opts.TolFun, 'ConstraintTolerance', opts.ConstraintTol, ...
                 'FiniteDifferenceStepSize', opts.FiniteDiffStep);
             [xOpt, Jopt, exitflag, output] = fmincon(fun, opts.x0, [], [], [], [], ...
                 opts.lb, opts.ub, @towerConstraint, fcOpts);
@@ -315,10 +341,23 @@ save(fullfile(opts.ResultsFolder, 'Results.mat'), 'Results', 'Summary', 'opts');
 
     function [c, ceq] = towerConstraint(x)
         [~, relx] = evaluateIPC(x);
-        if isnan(relx.TwrBsMyt)
-            c = 1;                                                         % failed run counts as infeasible
+        useAct = isfinite(opts.ActMax);
+        nc = 1 + opts.TowerTopConstraint + useAct;
+        useEval = opts.TowerConstraintExp == 4 || useAct;                  % needs the evaluation DELs
+        if isnan(relx.TwrBsMyt) || (useEval && ~isfield(relx, 'Eval')) || ...
+                (opts.TowerTopConstraint && (~isfield(relx, 'YawBrMyp') || isnan(relx.YawBrMyp)))
+            c = ones(nc, 1);                                               % failed run counts as infeasible
         else
-            c = relx.TwrBsMyt - opts.TowerMaxRelDEL;
+            if opts.TowerConstraintExp == 4                                % tower DELs with Woehler exponent 4 (from TStartEval)
+                tb = relx.Eval.TwrBsMyt;
+                if opts.TowerTopConstraint, tt = relx.Eval.YawBrMyp; end
+            else                                                           % exponent 3 (cost window)
+                tb = relx.TwrBsMyt;
+                if opts.TowerTopConstraint, tt = relx.YawBrMyp; end
+            end
+            c = tb - opts.TowerMaxRelDEL;
+            if opts.TowerTopConstraint, c(end+1, 1) = tt - opts.TowerMaxRelDEL; end
+            if useAct, c(end+1, 1) = relx.Eval.CAct/opts.ActMax - 1; end    % C_Act <= ActMax (scaled)
         end
         ceq = [];
     end
@@ -341,7 +380,8 @@ save(fullfile(opts.ResultsFolder, 'Results.mat'), 'Results', 'Summary', 'opts');
                 break;                                                     % remaining wind files are not needed
             end
             relSd{sd} = relativeChange(res, base{sd});
-            Js(sd) = max(relSd{sd}.RootMyc);                               % as CostFunctionDELAllMoments (without /100 for %)
+            Js(sd) = (1 - opts.TowerWeight)*max(relSd{sd}.RootMyc) ...      % as CostFunctionDELAllMoments (without /100 for %)
+                + opts.TowerWeight*relSd{sd}.TwrBsMyt;                     % optional weighted tower base DEL
         end
         if any(Js == 1) || nSeeds == 1 || opts.SeedAggregation == "max"
             J = max(Js);
@@ -354,6 +394,17 @@ save(fullfile(opts.ResultsFolder, 'Results.mat'), 'Results', 'Summary', 'opts');
             relx.RootMyc(1), relx.RootMyc(2), relx.RootMyc(3), relx.TwrBsMyt, relx.ADC, relx.Power, ...
             'VariableNames', {'Time', 'K_P', 'K_I', 'Cost', 'RelDEL_RootMyc1', 'RelDEL_RootMyc2', ...
             'RelDEL_RootMyc3', 'RelDEL_TwrBsMyt', 'RelADC', 'RelPower'});
+        if opts.EvalDEL                                                    % evaluation DELs (NaN for failed runs)
+            ev = struct('RootMycSum', NaN, 'RootMyc', nan(1, 3), 'TwrBsMyt', NaN, 'YawBrMyp', NaN);
+            yaw = NaN;
+            if isfield(relx, 'Eval'), ev = relx.Eval; yaw = relx.YawBrMyp; end
+            row.RelDEL_YawBrMyp = yaw;
+            row.RelDELeval_RootMycSum = ev.RootMycSum;
+            for b = 1:3, row.(sprintf('RelDELeval_RootMyc%d', b)) = ev.RootMyc(b); end
+            row.RelDELeval_TwrBsMyt = ev.TwrBsMyt;
+            row.RelDELeval_YawBrMyp = ev.YawBrMyp;
+            if isfield(ev, 'CAct'), row.CAct = ev.CAct; else, row.CAct = NaN; end
+        end
         if numel(g.ipc) > 2
             row.K_D = g.ipc(3);
         end
@@ -373,6 +424,7 @@ save(fullfile(opts.ResultsFolder, 'Results.mat'), 'Results', 'Summary', 'opts');
         if numel(g.ipc) > 2, fprintf(', K_D = %9.5f', g.ipc(3)); end
         if g.tefOn, fprintf(', TEF K_P = %9.5f, K_I = %9.6f, K_D = %9.6f', g.tef(1), g.tef(2), g.tef(3)); end
         fprintf(' -> J = %+.5f, tower %+.2f %%', J, 100*relx.TwrBsMyt);
+        if isfield(relx, 'Eval'), fprintf(' (m=4 %+.2f %%), C_Act %.2f', 100*relx.Eval.TwrBsMyt, relx.Eval.CAct); end
         if nSeeds > 1, fprintf(' (seeds: %s)', sprintf('%+.4f ', Js)); end
         fprintf('\n');
         cache(key) = {J, relx};
@@ -445,9 +497,9 @@ end
 
 ch  = @(name) OutData(:, find(strtrim(OutList) == name, 1));
 t   = ch("Time");
-idx = t >= opts.TStartLog;
+idx = t >= opts.TStartCost;
 T   = t(find(idx, 1, 'last')) - t(find(idx, 1));
-if isempty(T) || T < 0.9*(opts.TMax - opts.TStartLog) || any(~isfinite(OutData(idx, :)), 'all')
+if isempty(T) || T < 0.9*(opts.TMax - opts.TStartCost) || any(~isfinite(OutData(idx, :)), 'all')
     res.msg = 'incomplete or non-finite output';
     return;
 end
@@ -456,6 +508,29 @@ for b = 1:3
     res.DEL.RootMyc(b) = del(ch("RootMyc" + b), idx, 8, T);
 end
 res.DEL.TwrBsMyt = del(ch("TwrBsMyt"), idx, 3, T);
+if opts.EvalDEL
+    % Evaluation DELs as in the thesis criteria (makeIPC_SummaryTable):
+    % Woehler exponent 10 for the blades, 4 for tower base and tower top
+    % (fore-aft YawBrMyp), window from TStartEval; tower top also with 3
+    % in the cost window
+    res.DEL.YawBrMyp = del(ch("YawBrMyp"), idx, 3, T);
+    iE = t >= opts.TStartEval;
+    TE = t(find(iE, 1, 'last')) - t(find(iE, 1));
+    for b = 1:3
+        res.DELeval.RootMyc(b) = del(ch("RootMyc" + b), iE, 10, TE);
+    end
+    res.DELeval.TwrBsMyt = del(ch("TwrBsMyt"), iE, 4, TE);
+    res.DELeval.YawBrMyp = del(ch("YawBrMyp"), iE, 4, TE);
+    % Actuator power (Eq. CAct_calc of the thesis, as makeIPC_SummaryTable):
+    % mean over the blades and time of |pitch rate (deg/s) * RootMzb (kNm)|
+    res.ActPower = 0;
+    for b = 1:3
+        beta = ch("BldPitch" + b);
+        mz = ch("RootMzb" + b);
+        beta = beta(iE); mz = mz(iE); tE = t(iE);
+        res.ActPower = res.ActPower + mean(abs(diff(beta) ./ diff(tE) .* mz(1:end-1)))/3;
+    end
+end
 
 dt = mean(diff(t(idx)));
 pitchRate = zeros(nnz(idx) - 1, 3);
@@ -468,7 +543,7 @@ res.ADC      = mean(abs(pitchRate), 'all');                                % mea
 % FAST output BldPitch contains one-step zigzags from the quadratic input
 % extrapolation (InterpOrder 2), which exceed the rate limit by up to ~7 deg/s.
 tCmd = PitchCmd.time;
-iCmd = tCmd >= opts.TStartLog;
+iCmd = tCmd >= opts.TStartCost;
 cmdRate = diff(PitchCmd.signals.values(iCmd, :)) ./ diff(tCmd(iCmd));      % deg/s
 res.MaxRate     = max(abs(cmdRate), [], 'all');
 res.MaxRateFAST = max(abs(pitchRate), [], 'all');                         % from BldPitch, for comparison
@@ -525,11 +600,21 @@ end
 function rel = aggregateRel(relS)
 % Worst case of the DEL changes and mean of ADC and power over the wind files
 % (NaN if a wind file was not simulated or failed)
-R = [relS{:}];
-rel.RootMyc  = max(vertcat(R.RootMyc), [], 1, 'includenan');
-rel.TwrBsMyt = max([R.TwrBsMyt], [], 'includenan');
-rel.ADC      = mean([R.ADC]);
-rel.Power    = mean([R.Power]);
+% (the structs of failed runs have no evaluation DELs, so they are not concatenated)
+rows = @(f) cell2mat(cellfun(@(s) s.(f), relS(:), 'UniformOutput', false));
+rel.RootMyc  = max(rows('RootMyc'), [], 1, 'includenan');
+rel.TwrBsMyt = max(rows('TwrBsMyt'), [], 'includenan');
+rel.ADC      = mean(rows('ADC'));
+rel.Power    = mean(rows('Power'));
+if all(cellfun(@(s) isfield(s, 'Eval'), relS))
+    rel.YawBrMyp = max(rows('YawBrMyp'), [], 'includenan');
+    E = cellfun(@(s) s.Eval, relS(:));
+    rel.Eval.RootMycSum = max([E.RootMycSum], [], 'includenan');
+    rel.Eval.RootMyc    = max(vertcat(E.RootMyc), [], 1, 'includenan');
+    rel.Eval.TwrBsMyt   = max([E.TwrBsMyt], [], 'includenan');
+    rel.Eval.YawBrMyp   = max([E.YawBrMyp], [], 'includenan');
+    rel.Eval.CAct       = max([E.CAct], [], 'includenan');
+end
 end
 
 function setWindFile(inflowWindFilePath, windFile)
@@ -551,4 +636,12 @@ rel.RootMyc  = res.DEL.RootMyc ./ base.DEL.RootMyc - 1;
 rel.TwrBsMyt = res.DEL.TwrBsMyt / base.DEL.TwrBsMyt - 1;
 rel.ADC      = res.ADC / base.ADC - 1;
 rel.Power    = res.Power / base.Power - 1;
+if isfield(res, 'DELeval')
+    rel.YawBrMyp          = res.DEL.YawBrMyp / base.DEL.YawBrMyp - 1;
+    rel.Eval.RootMycSum   = sum(res.DELeval.RootMyc) / sum(base.DELeval.RootMyc) - 1;
+    rel.Eval.RootMyc      = res.DELeval.RootMyc ./ base.DELeval.RootMyc - 1;
+    rel.Eval.TwrBsMyt     = res.DELeval.TwrBsMyt / base.DELeval.TwrBsMyt - 1;
+    rel.Eval.YawBrMyp     = res.DELeval.YawBrMyp / base.DELeval.YawBrMyp - 1;
+    rel.Eval.CAct         = res.ActPower / base.ActPower;                  % ratio C_Act (not a change)
+end
 end
