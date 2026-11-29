@@ -1,4 +1,4 @@
-function [Tab, W] = makeIPC_SummaryNewSets(evalDir, tStart)
+function [Tab, W] = makeIPC_SummaryNewSets(evalDir, tStart, gainText)
 %MAKEIPC_SUMMARYNEWSETS IPC evaluation criteria of the new wind sets averaged over wind speed ranges
 %   [Tab, W] = makeIPC_SummaryNewSets(evalDir) computes the evaluation
 %   criteria of the thesis (as makeIPC_SummaryTable) from the time series of
@@ -19,9 +19,12 @@ function [Tab, W] = makeIPC_SummaryNewSets(evalDir, tStart)
 %
 %   W: criteria per set and wind speed. Results: Summary.csv, WindSpeeds.csv
 %   and tab_IPC_summary.tex (layout of the thesis table) in evalDir.
-%   tStart: start of the evaluation window in s (default 60).
+%   tStart: start of the evaluation window in s (default 60). gainText:
+%   LaTeX description of the controller gains for the caption (default: the
+%   constant IPC gains K_P and K_I of the results).
 
 if nargin < 2 || isempty(tStart), tStart = 60; end
+if nargin < 3, gainText = ''; end
 mBlade = 10;
 mTower = 4;
 sets = struct('dir', {'NewSeeds_Optim_A', 'NewSeeds_Verif1_A', 'NewSeeds_Verif2_B'}, ...
@@ -69,10 +72,13 @@ Tab = cell2table(rows, 'VariableNames', [{'Range', 'Dataset', 'TurbClass', 'Wind
 disp(Tab);
 writetable(W, fullfile(evalDir, 'WindSpeeds.csv'));
 writetable(Tab, fullfile(evalDir, 'Summary.csv'));
-writeTex(Tab, fullfile(evalDir, 'tab_IPC_summary.tex'), W.K_P(1), W.K_I(1));
+if isempty(gainText)
+    gainText = sprintf('IPC gains $K_{P,\\text{IPC}} = %.3f$ and $K_{I,\\text{IPC}} = %.4f$', W.K_P(1), W.K_I(1));
+end
+writeTex(Tab, fullfile(evalDir, 'tab_IPC_summary.tex'), gainText);
 end
 
-function writeTex(Tab, fTex, kp, ki)
+function writeTex(Tab, fTex, gainText)
 % Summary table in the layout of the thesis table (blade sum, towers, power, actuator)
 fid = fopen(fTex, 'w');
 closeF = onCleanup(@() fclose(fid));
@@ -80,10 +86,10 @@ p = @(varargin) fprintf(fid, varargin{:});
 p('%% Created by makeIPC_SummaryNewSets on %s\n', datestr(now, 'yyyy-mm-dd')); %#ok<TNOW1,DATST>
 p('\\begin{table}[h]\n    \\centering\n');
 p(['    \\caption{Evaluation criteria for IPC on the new wind datasets: mean values over the wind speed ranges, ' ...
-    'normalized by the baseline without IPC. IPC gains $K_{P,\\text{IPC}} = %.3f$ and $K_{I,\\text{IPC}} = %.4f$, ' ...
+    'normalized by the baseline without IPC. %s, ' ...
     'pitch rate limit 8\\textdegree/s. Blade (sum of the three blades, W\\"ohler exponent 10), tower base and ' ...
     'tower top DELs (W\\"ohler exponent 4), power mean and standard deviation (mean of the ratios of the single ' ...
-    'wind speeds), and actuator power (ratio of the mean actuator powers).}\n'], kp, ki);
+    'wind speeds), and actuator power (ratio of the mean actuator powers).}\n'], gainText);
 p('    \\begin{tabular}{@{}l*{8}{c}@{}}\n        \\toprule\n');
 p(['        Wind speeds & Dataset & Turb. class & $C_{\\text{DEL},b}$ & $C_{\\text{DEL},t,\\text{Base}}$ & ' ...
     '$C_{\\text{DEL},t,\\text{Top}}$ & $C_{\\bar{P}}$ & $C_{\\delta P}$ & $C_{\\text{Act}}$ \\\\\n        \\midrule\n']);

@@ -87,6 +87,7 @@ def.ub            = [2 2];
 def.TowerMaxRelDEL = 0;                                                    % fmincon: max. relative change of DEL TwrBsMyt
 def.FiniteDiffStep = 1e-2;                                                 % fmincon: finite difference step (relative)
 def.SaveTimeSeries = false;                                                % save OutData and flap angles of baseline and optimum
+def.TimeSeriesChannels = [];                                               % channels saved with SaveTimeSeries (string array, Time always); [] = all and flap angles
 def.InitialStep   = [];                                                   % fminsearch: size of the initial simplex in gain units (default: 5 % of x0)
 def.SeedAggregation = "max";                                               % several wind files: "max" or "mean" of the costs
 def.Vars          = "IPC";                                                  % "IPC", "IPC_KD", "TEF_KP", "TEF_KPKD", "TEF_KPKI" or "IPC_TEF_KP"
@@ -281,7 +282,12 @@ for r = 1:numel(opts.RateLimits)
             TimeSeries.Baseline = TimeSeries.Baseline{1};
             TimeSeries.Optimum  = TimeSeries.Optimum{1};
         end
-        save(fullfile(opts.ResultsFolder, sprintf('TimeSeries_RL%02d.mat', rl)), 'TimeSeries');
+        tsInfo = whos('TimeSeries');
+        if tsInfo.bytes < 2e9
+            save(fullfile(opts.ResultsFolder, sprintf('TimeSeries_RL%02d.mat', rl)), 'TimeSeries');
+        else
+            save(fullfile(opts.ResultsFolder, sprintf('TimeSeries_RL%02d.mat', rl)), 'TimeSeries', '-v7.3');  % > 2 GB
+        end
         base = cellfun(@(b) rmfield(b, 'TS'), base, 'UniformOutput', false);
         best = cellfun(@(b) rmfield(b, 'TS'), best, 'UniformOutput', false);
     end
@@ -555,7 +561,12 @@ pitch1 = ch("BldPitch1");
 res.MeanPitch = mean(pitch1(idx));                                         % deg, blade 1, evaluation window
 res.x        = g;
 if opts.SaveTimeSeries
-    res.TS = struct('OutData', OutData, 'OutList', OutList, 'FlapAngles', FlapAngles);
+    if isempty(opts.TimeSeriesChannels)
+        res.TS = struct('OutData', OutData, 'OutList', OutList, 'FlapAngles', FlapAngles);
+    else                                                                   % only the listed channels, no flap angles
+        keep = ismember(strtrim(OutList), ["Time", opts.TimeSeriesChannels(:)']);
+        res.TS = struct('OutData', OutData(:, keep), 'OutList', OutList(keep), 'FlapAngles', []);
+    end
 end
 res.ok       = true;
 end
