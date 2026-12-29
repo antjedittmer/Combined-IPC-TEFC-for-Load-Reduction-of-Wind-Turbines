@@ -54,7 +54,9 @@ therefore not a result of the scheduling but of the flaps.
   \item The P-IPC is the only controller that reduces the tower base load, but with roughly half
         the blade load reduction.
   \item Gain scheduling over the collective pitch angle removes most of the tower base
-        increase of the integral IPC at high wind speeds for both the PI-IPC and the AALC.
+        increase of the PI-IPC at high wind speeds. For the AALC the grid at 25\,m/s indicates the
+        same for the present gains; an earlier, less aggressive AALC gain set stayed within about
+        1\,\% on average without a schedule, apart from one wind field at 18\,m/s (Section~\ref{sec:gsbasis}).
 \end{itemize}
 
 \paragraph{Limitations and open points.}
@@ -63,8 +65,13 @@ therefore not a result of the scheduling but of the flaps.
         differences in the tower base DEL ($< 1$\,\%) are of the order of the variation between
         the datasets.
   \item The tower base constraint at 25\,m/s could not be met by the AALC with the current
-        controller structure ($\KPT$ only). A derivative TEF part, a tower-specific weighting or
-        a larger proportional IPC gain at high wind speeds could be investigated.
+        controller structure ($\KPT$ only). A tower-specific weighting or a larger proportional IPC
+        gain at high wind speeds could be investigated.
+  \item A derivative TEF gain improves the blade loads at 18\,m/s without additional pitch activity,
+        but increases the tower base DEL and the flap activity (Section~\ref{sec:omitted}). It was not
+        tested with the gains and constraints of this study.
+  \item The AALC with the new gains was only simulated with the schedule. A run with fixed gains on
+        the new datasets would show directly how much the schedule contributes.
   \item The colour scales of the grid figures are dominated by the unstable cells
         ($\KPT \ge 1.2$--$1.5$); for a publication they should be clipped.
 \end{itemize}

@@ -1,0 +1,82 @@
+\subsection{Is gain scheduling needed? Evaluation with fixed gains}
+\label{sec:gsbasis}
+
+Before the schedule was introduced, both controllers were simulated with one fixed gain set at all
+wind speeds above rated. These runs were made on the three original datasets (the wind fields of
+the paper) with the gains optimized there at 18\,m/s:
+$(\KPI, \KII) = (1.222, 0.370)$ for the PI-IPC and
+$(\KPI, \KII, \KPT) = (0.082, 0.669, 0.641)$ for the AALC. They are evaluated here with the
+criteria of Section~\ref{sec:setup}. Figure~\ref{fig:schedfixed} and Table~\ref{tab:schedfixed}
+show the results.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{figs/schedFixedGains.png}
+  \caption{Fixed gains on the original datasets: change of the tower base DEL and of the blade DEL
+  sum relative to the CPC only. Lines and filled markers: mean over the datasets; open markers:
+  single datasets (no wind field at 13\,m/s in verification set~1). Dotted: design wind speed
+  18\,m/s.}
+  \label{fig:schedfixed}
+\end{figure}
+
+\input{tab_sched_fixed.tex}
+
+\paragraph{PI-IPC.} The blade loads do not require a schedule: the fixed gains reduce the blade DEL
+sum at every wind speed, and more at high than at low wind speeds. The tower base does. From 12 to
+16\,m/s its DEL changes by $-1.3$ to $+0.1$\,\% on average, with both signs among the datasets.
+Above 20\,m/s it rises steadily, to $+0.6$\,\% at 22, $+1.1$\,\% at 24 and $+2.4$\,\% at 25\,m/s,
+and at 24 and 25\,m/s it increases on all three datasets. $C_\text{Act}$ grows from
+4.5 at 16\,m/s to 6.5 at 25\,m/s. The gains therefore only have to change at high wind speeds.
+
+\paragraph{AALC.} With fixed gains, the blade DEL sum is reduced by 18--28\,\% and $C_\text{Act}$ stays
+at or below 4.4 from 13\,m/s on. The tower base DEL does not show the steep rise of the PI-IPC: the mean is
+$+0.3$\,\% at 24 and $+0.8$\,\% at 25\,m/s, about a third of the PI-IPC values. If changes of about $\pm 1$\,\% are
+accepted, which is the order of the scatter between the datasets, this gain set does not need to be
+scheduled above rated. Single runs exceed this band, by up to $+1.5$\,\% at 16 and 25\,m/s.
+
+\paragraph{Outlier at 18\,m/s.} The mean of $+2$\,\% at 18\,m/s is caused by one wind field
+(verification set~2), for which the tower base DEL rises by almost the same amount with both
+controllers ($+5.9$ and $+5.7$\,\%). The other two datasets are within $\pm 0.5$\,\%. It is not a
+trend over the wind speed and was not used to choose the schedule.
+
+\subsection{Where the schedule starts}
+\label{sec:gsstart}
+
+The PI-IPC with the fixed gains of the new optimization, $(1.020, 0.469)$, shows the same pattern on
+the new datasets (Fig.~\ref{fig:schedeffect}): the only wind speed at which the tower base DEL increases on
+all three datasets is 25\,m/s ($+0.6$ to $+1.1$\,\%). The changes at 12--16\,m/s have no consistent
+sign. At 14\,m/s, for example, they are $+2.5$, $-1.6$ and $+0.6$\,\%. A schedule fitted to these
+wind speeds would mostly follow the individual wind field, so the gains are kept constant there.
+
+The schedule starts at the design point 18\,m/s, i.e.\ at the mean pitch angle
+$\beta_{18} = 15.10$\textdegree{} (Section~\ref{sec:gsidea}). Table~\ref{tab:schedactivity} shows what this means
+for the single wind speeds. Up to 14\,m/s the pitch angle practically never reaches $\beta_{18}$, and at
+16\,m/s it exceeds it for 16\,\% of the time and only slightly: the average $\KII$ is 0.45 instead
+of 0.47, and the loads are unchanged to the first decimal. The gains are thus effectively constant up to
+16\,m/s and change noticeably from 18\,m/s on.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{figs/schedEffectIPC.png}
+  \caption{PI-IPC with fixed and scheduled gains on the new datasets, as
+  Fig.~\ref{fig:schedfixed}. Dotted: start of the schedule at $\beta_{18}$ (18\,m/s).}
+  \label{fig:schedeffect}
+\end{figure}
+
+\input{tab_sched_activity.tex}
+
+\paragraph{Effect on the PI-IPC.} The schedule lowers the mean tower base change from $+0.1$ to
+$-0.5$\,\% at 24\,m/s and from $+0.8$ to $+0.2$\,\% at 25\,m/s. It costs 2--3 percentage points of
+blade load reduction at 22--25\,m/s.
+
+\paragraph{Why the AALC is scheduled in this study.} The result that the AALC needs no schedule holds
+for the gains $(0.082, 0.669, 0.641)$ and a tolerance of about 1\,\%. Two things changed afterwards.
+First, the requirement became stricter: no increase of the tower base DEL. Second, the new
+optimization at 18\,m/s gave higher gains, $(0.005, 0.742, 0.941)$. The AALC grid at 25\,m/s
+(Fig.~\ref{fig:aalcgrid25}, $\KPI = 0$) allows an estimate of the effect of keeping either gain set at
+25\,m/s. Bilinear interpolation gives a tower base change of about $+0.9$\,\% for the earlier
+$\KII$ and $\KPT$, in line with the fixed-gain runs, and about $+1.8$\,\% for the new ones, against
+$+0.0$\,\% with the schedule on the same wind field. The blade load reduction is 23--24\,\% for both
+fixed gain sets and 22\,\% with the schedule. For the new gains the schedule is therefore justified at high
+wind speeds. This is an interpolated value for one wind field; the AALC with the new gains fixed at all
+wind speeds has not been simulated.

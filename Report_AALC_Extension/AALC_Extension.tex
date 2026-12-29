@@ -32,7 +32,8 @@ searches, both for the PI individual pitch controller (PI-IPC) and for the activ
 aerodynamic load control (AALC), i.e.\ the PI-IPC combined with a proportional
 trailing edge flap controller (P-TEF). The gains were optimized separately at 18\,m/s and
 25\,m/s and combined in a gain schedule over the collective pitch angle, which was added to the
-Simulink model for the IPC and the TEF. The scheduled AALC is compared with a fixed and a
+Simulink model for the IPC and the TEF. Runs with fixed gains show at which wind speeds a
+schedule is needed. The scheduled AALC is compared with a fixed and a
 scheduled PI-IPC and a proportional IPC on the optimization set and on two verification sets.
 \end{abstract}
 
@@ -159,7 +160,7 @@ DELs only by about 10--17\,\%.
 \subsection{AALC: PI-IPC with P-TEF}
 
 For the AALC, the TEF controller is reduced to a proportional gain $\KPT$ (integral and
-derivative gain zero), so that three gains $(\KPI, \KII, \KPT)$ are tuned.
+derivative gain zero, see Section~\ref{sec:omitted}), so that three gains $(\KPI, \KII, \KPT)$ are tuned.
 Since the IPC grid showed that $\KII$ and $\KPI$ have the strongest influence on the
 blades and the tower, respectively, two grids over $\KII \in \{0, 0.3, \dots, 1.5\}$ and
 $\KPT \in \{0, 0.3, \dots, 1.8\}$ were run, one with $\KPI = 0$ and one with $\KPI = 0.7$, at 18
@@ -253,10 +254,15 @@ $\le 0$\,\% could be met (fmincon exit flag $-2$); the remaining tower base incr
 Note that fminsearch is unconstrained and leaves the physically meaningful range
 ($\KPI < 0$); its results only serve as starting points for fmincon.
 
+\input{omitted_parameters.tex}
+
 \section{Gain scheduling}
 \label{sec:gs}
 
-\subsection{Idea}
+\input{scheduling_basis.tex}
+
+\subsection{Definition of the schedule}
+\label{sec:gsidea}
 
 The optimal gains differ strongly between 18 and 25\,m/s, mainly in the integral IPC gain
 ($\KII$ = 0.74 vs.\ 0.13 for the AALC and 0.47 vs.\ 0.003 for the PI-IPC). With increasing wind
@@ -340,6 +346,14 @@ $1.00$ for all controllers and is omitted.
   \item Verification: \texttt{runIPC\_EvalNewSets.m}, \texttt{makeIPC\_SummaryNewSets.m};
         results \texttt{IPCeval\_KP1.020\_KI0.469\_TS}, \texttt{IPCeval\_KP0.706\_KI0.0014\_TS},
         \texttt{IPCeval\_IPC\_GS}, \texttt{IPCeval\_AALC\_GS}.
+  \item Omitted gains: \texttt{runIPC\_KD\_FadeIn.m}, \texttt{checkIPC\_KD\_Seeds.m},
+        \texttt{runTEF\_KPKI\_FadeIn.m}, \texttt{checkTEF\_KI\_Flaps.m}, \texttt{runTEF\_KPKD\_FadeIn.m};
+        results \texttt{Results\_IPC\_PI\_RateLimitOpt/FadeIn/RL08\_IPC\_KD\_*},
+        \texttt{RL08\_TEF\_KPKI\_*}, \texttt{RL08\_TEF\_KPKD\_*}.
+  \item Need for gain scheduling: \texttt{make\_scheduling\_basis.m} with the values in
+        \texttt{data/}; fixed gains on the original datasets from
+        \texttt{IPCcheck\_fixedRL08\_*\_T60} and \texttt{IPCcheck\_AALCfromIPC\_RL08\_*\_T60}
+        (\texttt{makeIPCAALC\_WindSpeedTables.m}).
 \end{itemize}
 
 \end{document}

@@ -1,0 +1,93 @@
+\subsection{Omitted controller parameters}
+\label{sec:omitted}
+
+Both controllers are implemented as PID controllers, but only $\KPI$, $\KII$ and $\KPT$ are tuned
+in this study. This section gives the reasons and the findings for the three omitted gains, the
+derivative gain of the IPC, $K_{D,\text{IPC}}$, and the integral and derivative gains of the TEF
+controller, $K_{I,\text{TEF}}$ and $K_{D,\text{TEF}}$.
+
+\paragraph{Original design.} In the original design two fminsearch runs were made. The first tuned
+$\KII$ and $\KPT$, both starting at one. The second tuned all six gains, starting from the result of
+the first run with the other four gains at zero. It ended at a higher cost than the first run,
+although the start point was already the optimum of the first run, i.e.\ it did not converge. The
+cost values are not archived; the gains noted in \texttt{UserInputs\_and\_ProgrammStart.m} are
+$(\KII, \KPT) = (1.194, 0.524)$ for the first run and $\KII = 0.659$, $\KPT = 0.631$ for the second
+one. There, the four gains that started at zero stayed at magnitudes between $6\cdot10^{-5}$ and
+$1.1\cdot10^{-3}$. A likely reason is the initial simplex: fminsearch changes a start value of
+zero by only 0.00025, so these directions were hardly explored. The near-zero values therefore do not
+show that the gains have no effect. For this reason the omitted gains were examined separately, each
+together with the gains of the same controller and with initial steps of 0.1.
+
+\paragraph{Separate tests.} The tests use the original class A wind field with 18\,m/s, the worst
+blade cost ($m = 8$) and the tower base DEL with $m = 3$, both from 66\,s. For the IPC gain the TEF
+is off; for the TEF gains the IPC is fixed at $(\KPI, \KII) = (0.082, 0.669)$. fmincon with the
+constraint tower base DEL $\le 0$ kept the fminsearch result in all three cases. Two of the tests were
+repeated on two further 18\,m/s wind fields (Table~\ref{tab:omitted}).
+
+\begin{table}[H]
+  \centering
+  \footnotesize
+  \setlength{\tabcolsep}{4pt}
+  \caption{Effect of the omitted gains at 18\,m/s: tuned without $\rightarrow$ with the additional
+  gain. DEL changes to the CPC only in \%. Activity: mean absolute rate with the gain divided by the
+  one without it. Wind field A was used for the tuning.}
+  \label{tab:omitted}
+  \begin{tabular}{@{}lclccc@{}}
+    \toprule
+    Gains with the additional gain & Wind & Worst blade & Tower base & Pitch activity & Flap activity \\
+    \midrule
+    $K_{D,\text{IPC}} = 0.147$ & A & $-20.6 \rightarrow -22.9$ & $-1.1 \rightarrow -0.9$ & 1.62 & -- \\
+    \quad($\KPI = 1.176$, $\KII = 0.601$) & B & $-20.1 \rightarrow -21.7$ & $+3.4 \rightarrow +3.5$ & 1.68 & -- \\
+    & C & $-18.8 \rightarrow -20.4$ & $-0.7 \rightarrow -0.2$ & 1.58 & -- \\
+    \midrule
+    $K_{I,\text{TEF}} = 0.160$ ($\KPT = 0.719$) & A & $-22.7 \rightarrow -22.8$ & $-1.0 \rightarrow -1.0$ & 0.91 & 1.13 \\
+    \midrule
+    $K_{D,\text{TEF}} = 0.191$ ($\KPT = 0.522$) & A & $-22.7 \rightarrow -24.6$ & $-1.0 \rightarrow -0.1$ & 1.00 & 1.72 \\
+    & B & $-22.4 \rightarrow -22.7$ & $+3.3 \rightarrow +4.5$ & 1.00 & \\
+    & C & $-18.0 \rightarrow -20.3$ & $-0.1 \rightarrow \phantom{+}0.0$ & 1.00 & \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{itemize}
+  \item \textbf{$K_{D,\text{IPC}}$} improves the blade load reduction by 1.6--2.3 percentage points on
+        all three wind fields, but the pitch activity rises by 58--68\,\%. The derivative acts on
+        the tilt and yaw moments without a filter. $\KII$ increases from 0.370 to 0.601 at the same
+        time, so the improvement is not due to $K_{D,\text{IPC}}$ alone. On the new optimization set, a
+        PID-IPC was also tuned at 18 and 25\,m/s together, with a weighted cost of tower base and worst
+        blade DEL and the constraints tower base DEL $\le -1$\,\% and $C_\text{Act} \le 5$. No feasible
+        point was found. Since the PI-IPC already exceeds $C_\text{Act} = 5$ at most wind speeds, the
+        additional pitch activity was not accepted and $K_{D,\text{IPC}}$ is set to zero.
+  \item \textbf{$K_{I,\text{TEF}}$} changes the blade loads by only 0.1 percentage points. It shifts
+        control effort from the pitch to the flaps: the pitch activity falls by 9\,\%, the flap activity
+        rises by 13\,\% and the largest flap angle from 4.0\textdegree{} to 5.6\textdegree.
+        It is set to zero.
+  \item \textbf{$K_{D,\text{TEF}}$} improves the worst blade by 1.9, 0.3 and 2.3 percentage points on
+        the wind fields A, B and C without additional pitch activity. In return, the tower base DEL
+        increases by 1.0, 1.2 and 0.2 percentage points and the flap activity by 72\,\% (wind field A).
+        The flaps stay well within their limits (largest angle 4.4\textdegree{} of 10\textdegree). An
+        earlier test had found no effect, but it only covered $K_{D,\text{TEF}} \le 0.0021$.
+\end{itemize}
+
+\begin{table}[H]
+  \centering
+  \small
+  \caption{Scan of $K_{D,\text{TEF}}$ with fixed $\KPT = 0.641$, wind field A (changes to the CPC only in \%).}
+  \label{tab:kdtefscan}
+  \begin{tabular}{@{}lccccccccc@{}}
+    \toprule
+    $K_{D,\text{TEF}}$ & $-0.1$ & $-0.05$ & 0 & 0.02 & 0.05 & 0.1 & 0.2 & 0.4 & 0.8 \\
+    \midrule
+    Worst blade & $-15.8$ & $-21.7$ & $-22.7$ & $-22.8$ & $-23.3$ & $-24.0$ & $-24.4$ & $-22.9$ & $-19.4$ \\
+    Tower base  & $\phantom{+}0.0$ & $-0.9$ & $-1.0$ & $-1.1$ & $-1.0$ & $-0.9$ & $-0.1$ & $+1.1$ & $+5.6$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+The scan in Table~\ref{tab:kdtefscan} shows that most of the blade benefit is already reached at
+$K_{D,\text{TEF}} \approx 0.1$ ($-24.0$\,\% instead of $-22.7$\,\%), where the tower base DEL is
+still close to the value without the derivative gain. In contrast to the other two gains, omitting
+$K_{D,\text{TEF}}$ is thus a simplification and not the result of a missing benefit. It keeps the
+AALC at three gains and avoids the additional tower base load and flap activity. Whether a moderate
+$K_{D,\text{TEF}}$ pays off with the gains and constraints of this study, and over the whole wind speed
+range, was not investigated.
