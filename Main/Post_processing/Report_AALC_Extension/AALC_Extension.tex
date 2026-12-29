@@ -1,0 +1,345 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{textcomp}
+\usepackage{hyperref}
+
+\newcommand{\KPI}{K_{P,\text{IPC}}}
+\newcommand{\KII}{K_{I,\text{IPC}}}
+\newcommand{\KPT}{K_{P,\text{TEF}}}
+
+\title{Extension of the IPC/TEF study:\\new wind fields, tuning of the PI-IPC and the AALC,\\gain scheduling and comparison}
+\author{}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This note documents the work done for the extension of the paper
+\emph{Combined Individual Pitch and Flap Control for Load Reduction of Wind Turbines}.
+Three new turbulent wind datasets with one seed per wind field were generated.
+On the optimization dataset, starting points for the gain optimization were taken from grid
+searches, both for the PI individual pitch controller (PI-IPC) and for the active
+aerodynamic load control (AALC), i.e.\ the PI-IPC combined with a proportional
+trailing edge flap controller (P-TEF). The gains were optimized separately at 18\,m/s and
+25\,m/s and combined in a gain schedule over the collective pitch angle, which was added to the
+Simulink model for the IPC and the TEF. The scheduled AALC is compared with a fixed and a
+scheduled PI-IPC and a proportional IPC on the optimization set and on two verification sets.
+\end{abstract}
+
+\section{Simulation setup and evaluation criteria}
+\label{sec:setup}
+
+All simulations use the closed loop of the NREL 5\,MW turbine in OpenFAST and Simulink
+(\texttt{ClosedLoop\_V5\_2020b.slx}) with the collective pitch controller (CPC), a pitch rate
+limit of 8\textdegree/s and the fade-in of IPC and TEF at the start of the simulation.
+Each run is 660\,s long. The IPC acts on the 1P blade loads, the TEF on the 2P blade loads
+(inverse notch filters as in the paper). All results are given relative to the baseline, i.e.\
+the CPC alone without IPC and TEF on the same wind field.
+
+\paragraph{Evaluation criteria} (from $t = 60$\,s, as in the paper and the thesis):
+\begin{itemize}
+  \item $C_{\text{DEL},b}$: sum of the damage equivalent loads (DEL) of the three blade root
+        out-of-plane moments RootMyc1--3, W\"ohler exponent $m = 10$;
+  \item $C_{\text{DEL},t,\text{Base}}$, $C_{\text{DEL},t,\text{Top}}$: DEL of the tower base
+        moment TwrBsMyt and the tower top fore-aft moment YawBrMyp, $m = 4$;
+  \item $C_{\bar P}$, $C_{\delta P}$: mean and standard deviation of the generator power;
+  \item $C_\text{Act}$: pitch actuator power, the mean over the blades and time of
+        $|\dot\beta_i\, M_{z,i}|$ (pitch rate times pitch moment RootMzb), as ratio to the
+        baseline.
+\end{itemize}
+$C_{\text{DEL}}$, $C_{\bar P}$ and $C_{\delta P}$ over a wind speed range are the means of the
+ratios of the single wind speeds, $C_\text{Act}$ is the ratio of the summed actuator powers.
+
+\paragraph{Optimization criterion.} The cost is the largest relative change of the three blade
+root DELs (worst blade, $m = 8$). Constraints (fmincon, SQP): tower base DEL
+($m = 4$ for the AALC, $m = 3$ in the earlier IPC runs) and $C_\text{Act} \le 5$ for the AALC.
+
+\section{New wind datasets}
+\label{sec:wind}
+
+The wind datasets of the paper used one random seed for all wind speeds of a set, so that the
+turbulent structure of the wind fields of different wind speeds is the same apart from the
+scaling. Three new datasets with one seed per wind field were generated with TurbSim
+(\texttt{generateWindDatasets.m}). All other settings were taken from the original datasets:
+Kaimal spectrum (IECKAI), IEC~61400-1 ed.~3 normal turbulence model (NTM), power-law profile,
+hub height 90\,m, $31\times 31$ grid of $145\times 145$\,m, time step 0.05\,s, 700\,s usable
+length, no scaling of the turbulence to the exact target (\texttt{ScaleIEC = 0}).
+Wind speeds: 4, 6, 8, 10, 11, 12, 13, 14, 16, 18, 20, 22, 24 and 25\,m/s.
+
+\begin{table}[H]
+  \centering
+  \caption{New wind datasets. The seed \texttt{RandSeed1} encodes the dataset and the mean wind
+  speed $v$ in m/s.}
+  \label{tab:wind}
+  \begin{tabular}{@{}llcc@{}}
+    \toprule
+    Dataset & Folder & NTM class & Seed \\
+    \midrule
+    Optimization   & \texttt{NewSeeds\_Optim\_A}  & A & $v$ \\
+    Verification 1 & \texttt{NewSeeds\_Verif1\_A} & A & $10\,v$ \\
+    Verification 2 & \texttt{NewSeeds\_Verif2\_B} & B & $100\,v$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+The optimization set is used for the grid searches and the optimizations, the two verification
+sets only for the evaluation. Verification set~1 has the same turbulence class as the
+optimization set and only tests the dependence on the wind realization; verification set~2
+additionally has the lower turbulence intensity of class B. Figure~\ref{fig:wind} shows the hub
+height wind speed of four wind fields of each set.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.75\textwidth]{figs/windDatasetsNew.png}
+  \caption{Hub height wind speed of the new datasets at 4, 12, 18 and 25\,m/s. The dashed line
+  marks the start of the evaluation window at 60\,s.}
+  \label{fig:wind}
+\end{figure}
+
+\section{Starting points of the optimization}
+\label{sec:grid}
+
+The cost function is not convex in the gains, and the TEF controller becomes unstable for large
+gains. The optimizations were therefore started from the best point of a coarse grid on the
+optimization set at the two design wind speeds 18\,m/s and 25\,m/s.
+
+\subsection{PI-IPC}
+
+The PI-IPC (TEF off) was simulated on a $6\times 6$ grid $\KPI, \KII \in \{0, 0.3, \dots, 1.5\}$
+(\texttt{runIPC\_GridSearch.m}, Fig.~\ref{fig:ipcgrid}).
+The integral part is responsible for most of the blade load reduction: with $\KII \ge 0.3$ the
+blade DEL sum drops by 17--24\,\%, while a proportional IPC alone ($\KII = 0$) reaches at most
+13\,\%. The integral gain, however, increases the tower base DEL, particularly for small $\KPI$;
+the tower top DEL is reduced in a band of medium $\KPI$.
+At 25\,m/s the trade-off is sharper: every $\KII > 0$ increases the tower base DEL.
+
+Starting points (lowest worst-blade cost): $(\KPI, \KII) = (0.9, 0.6)$ at 18\,m/s and $(0.3, 1.5)$
+at 25\,m/s.
+
+\begin{figure}[H]
+  \centering
+  \begin{subfigure}{0.49\textwidth}
+    \includegraphics[width=\textwidth]{figs/IPCgrid_18mps.png}
+    \caption{18\,m/s}
+  \end{subfigure}
+  \begin{subfigure}{0.49\textwidth}
+    \includegraphics[width=\textwidth]{figs/IPCgrid_25mps.png}
+    \caption{25\,m/s}
+  \end{subfigure}
+  \caption{Grid search of the PI-IPC on the optimization set: change of the blade DEL sum,
+  tower base, tower top and worst blade DEL relative to the CPC only (\%).}
+  \label{fig:ipcgrid}
+\end{figure}
+
+\paragraph{PI-IPC optimization} (\texttt{runIPC\_OptimizeNewSeeds.m}):
+\begin{itemize}
+  \item 18\,m/s: fminsearch from $(0.9, 0.6)$ converged to $(\KPI, \KII) = (1.020, 0.469)$:
+        worst blade $-18.5$\,\%, blade sum $-21.4$\,\%, tower base $-0.35$\,\%, tower top
+        $-5.3$\,\%. The tower DELs do not increase, so no constrained optimization was needed.
+  \item 25\,m/s: fminsearch from $(0.3, 1.5)$ reached $(0.260, 1.671)$ with blade sum
+        $-23.2$\,\% but tower base $+3.6$\,\%. fmincon with the constraint tower base
+        DEL $\le 0$ ($m = 3$) gave $(1.020, 0.0034)$: blade sum $-18.5$\,\%, tower base
+        $+0.13$\,\% ($m = 4$), tower top $-4.0$\,\%. At 25\,m/s the optimizer thus removes
+        almost all integral action.
+\end{itemize}
+A second IPC candidate with a weighted tower cost at 25\,m/s is the practically proportional IPC
+$(\KPI, \KII) = (0.706, 0.0014)$ (P-IPC). It reduces the tower base DEL slightly but the blade
+DELs only by about 10--17\,\%.
+
+\subsection{AALC: PI-IPC with P-TEF}
+
+For the AALC, the TEF controller is reduced to a proportional gain $\KPT$ (integral and
+derivative gain zero), so that three gains $(\KPI, \KII, \KPT)$ are tuned.
+Since the IPC grid showed that $\KII$ and $\KPI$ have the strongest influence on the
+blades and the tower, respectively, two grids over $\KII \in \{0, 0.3, \dots, 1.5\}$ and
+$\KPT \in \{0, 0.3, \dots, 1.8\}$ were run, one with $\KPI = 0$ and one with $\KPI = 0.7$, at 18
+and 25\,m/s (\texttt{runAALC\_GridSearch.m}, Figs.~\ref{fig:aalcgrid18}--\ref{fig:aalcgrid25}).
+Each grid shows the blade DEL sum, the tower base and tower top DEL and $C_\text{Act}$; the black
+line is the 0\,\% contour of the tower base DEL.
+
+Observations:
+\begin{itemize}
+  \item The TEF alone ($\KII = 0$, $\KPI = 0$) reduces the blades by up to 9\,\% and the tower base
+        by up to 2\,\% at 18\,m/s, without additional pitch activity.
+  \item Combined with the integral IPC, a medium flap gain $\KPT \approx 0.6$--$0.9$ adds 2--5
+        percentage points to the blade reduction of the IPC and compensates the tower base
+        increase caused by $\KII$; at 18\,m/s a region with tower base $\le -0.5$\,\% and
+        $C_\text{Act} \le 5$ exists, e.g.\ $(\KPI, \KII, \KPT) = (0, 0.9, 0.9)$ with blades
+        $-23.9$\,\%, tower base $-0.5$\,\%, $C_\text{Act} = 4.0$.
+  \item The TEF reduces the tower top DEL by 6--10\,\%.
+  \item $C_\text{Act}$ is determined almost only by the IPC gains.
+  \item For $\KPT \ge 1.5$ (18\,m/s) or $\KPT \ge 1.2$ at 25\,m/s with $\KPI = 0.7$, the loop
+        becomes unstable and the loads increase by 50--400\,\%; these cells dominate the colour
+        scales.
+  \item At 25\,m/s every $\KII > 0$ increases the tower base DEL by at least 0.2\,\%.
+\end{itemize}
+
+All grid points are collected in \texttt{AALCgrid\_All.csv}. The starting point is the grid
+point with the lowest blade DEL sum: $(\KPI, \KII, \KPT) = (0, 1.5, 0.6)$ at 18\,m/s and
+$(0, 1.2, 0.6)$ at 25\,m/s.
+
+\begin{figure}[H]
+  \centering
+  \begin{subfigure}{0.49\textwidth}
+    \includegraphics[width=\textwidth]{figs/AALCgrid_18mps_KP00.png}
+    \caption{$\KPI = 0$}
+  \end{subfigure}
+  \begin{subfigure}{0.49\textwidth}
+    \includegraphics[width=\textwidth]{figs/AALCgrid_18mps_KP07.png}
+    \caption{$\KPI = 0.7$}
+  \end{subfigure}
+  \caption{AALC grid at 18\,m/s over $\KII$ and $\KPT$: blade DEL sum, tower base, tower top
+  (\% change to the CPC only) and pitch actuator power $C_\text{Act}$. Black: 0\,\% contour of
+  the tower base DEL.}
+  \label{fig:aalcgrid18}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \begin{subfigure}{0.49\textwidth}
+    \includegraphics[width=\textwidth]{figs/AALCgrid_25mps_KP00.png}
+    \caption{$\KPI = 0$}
+  \end{subfigure}
+  \begin{subfigure}{0.49\textwidth}
+    \includegraphics[width=\textwidth]{figs/AALCgrid_25mps_KP07.png}
+    \caption{$\KPI = 0.7$}
+  \end{subfigure}
+  \caption{AALC grid at 25\,m/s, as Fig.~\ref{fig:aalcgrid18}.}
+  \label{fig:aalcgrid25}
+\end{figure}
+
+\paragraph{AALC optimization} (\texttt{runAALC\_OptimizeNewSeeds.m}): fminsearch with the worst
+blade cost from the grid starting point, followed by fmincon (bounds $[0, 0, 0]$ to $[2, 2, 3]$)
+with the constraints tower base DEL ($m = 4$) $\le -0.5$\,\% and $C_\text{Act} \le 5$ if the
+fminsearch result violates them. Table~\ref{tab:aalcopt} summarizes the results.
+
+\begin{table}[H]
+  \centering
+  \caption{AALC optimization on the optimization set (changes to the CPC only in \%).}
+  \label{tab:aalcopt}
+  \begin{tabular}{@{}llccccccc@{}}
+    \toprule
+    $v$ & Step & $\KPI$ & $\KII$ & $\KPT$ & Worst blade & Blade sum & Tower base & $C_\text{Act}$ \\
+    \midrule
+    \multirow{3}{*}{18\,m/s}
+      & start      & 0     & 1.5   & 0.6   &          &          &          &      \\
+      & fminsearch & $-1.348$ & 2.255 & 1.390 & $-23.3$ &          & $+10.2$  &      \\
+      & fmincon    & 0.005 & 0.742 & 0.941 & $-23.3$ & $-23.5$ & $-0.52$ & 3.93 \\
+    \midrule
+    \multirow{4}{*}{25\,m/s}
+      & start      & 0     & 1.2   & 0.6   &          &          &          &      \\
+      & fminsearch & $-0.466$ & 1.789 & 0.697 & $-26.2$ &          & $+4.3$   &      \\
+      & fmincon ($\le -0.5$\,\%) & 0.105 & 0.130 & 0.370 & $-20.4$ & $-21.4$ & $+0.17$ & 3.91 \\
+      & fmincon ($\le 0$)        & 0.002 & 0.222 & 0.494 & $-20.4$ & $-21.7$ & $+0.08$ & 4.06 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+At 18\,m/s the constrained optimum is feasible: the TEF takes over part of the 1P load
+reduction so that the integral IPC gain can be reduced from 1.5 to 0.74 and the proportional IPC
+gain to practically zero. At 25\,m/s, neither the constraint tower base $\le -0.5$\,\% nor
+$\le 0$\,\% could be met (fmincon exit flag $-2$); the remaining tower base increase is below
+0.2\,\%. The gains of the first constrained run were used for the schedule.
+Note that fminsearch is unconstrained and leaves the physically meaningful range
+($\KPI < 0$); its results only serve as starting points for fmincon.
+
+\section{Gain scheduling}
+\label{sec:gs}
+
+\subsection{Idea}
+
+The optimal gains differ strongly between 18 and 25\,m/s, mainly in the integral IPC gain
+($\KII$ = 0.74 vs.\ 0.13 for the AALC and 0.47 vs.\ 0.003 for the PI-IPC). With increasing wind
+speed the aerodynamic sensitivity of the blade loads to the pitch angle grows, which is a
+plausible reason why the same integral action excites the tower more at 25\,m/s. A fixed gain set is therefore a compromise
+between blade load reduction at medium wind speeds and the tower at high wind speeds.
+The gains are scheduled with the collective pitch angle $\beta$, which is a measured
+operating-point variable of the turbine above rated and a common scheduling variable for pitch
+controllers:
+\begin{equation}
+  K(\beta) =
+  \begin{cases}
+    K_{18}, & \beta \le \beta_{18},\\[2pt]
+    K_{18} + \dfrac{\beta - \beta_{18}}{\beta_{25} - \beta_{18}}\,(K_{25} - K_{18}),
+       & \beta_{18} < \beta < \beta_{25},\\[8pt]
+    K_{25}, & \beta \ge \beta_{25},
+  \end{cases}
+\end{equation}
+for $K \in \{\KPI, \KII, \KPT\}$. The breakpoints are the mean collective pitch angles of the
+baseline on the optimization set (60--660\,s): $\beta_{18} = 15.10$\textdegree{} and
+$\beta_{25} = 23.38$\textdegree. Below about 18\,m/s the gains are those optimized at 18\,m/s,
+above about 25\,m/s those optimized at 25\,m/s, and in between they are interpolated linearly.
+
+\subsection{Implementation}
+
+The Simulink model already contained a gain schedule for the IPC: the collective pitch command
+(rad) is distributed by a Goto/From pair (tag \texttt{IPC\_GS\_Pitch}) to two 1-D lookup tables
+(breakpoints \texttt{SimConfig.controller.IPC.GS.PitchAngles}, tables \texttt{FactorP} and
+\texttt{FactorI}, clipping at the ends), whose outputs multiply $\KPI$ and $\KII$.
+For the AALC the same mechanism was added to the TEF controller: in both TEF controller
+subsystems (\texttt{TEF\_Regler/Subsystem} and \texttt{Subsystem1}) the output of the
+proportional gain $\KPT$ is multiplied by the output of a lookup table
+(\texttt{SimConfig.controller.TEF.GS.PitchAngles}, \texttt{FactorP}) fed by the same pitch
+signal. The model \texttt{InitFcn} sets the factors to one if the structure is missing, so
+existing scripts run unchanged.
+
+The schedule is implemented as an \emph{absolute} gain schedule: the base gains are set to one and
+the tables contain the gains themselves. This also covers the case $\KPI \approx 0$ at 18\,m/s,
+for which a relative factor would not be defined.
+In \texttt{optimizeIPC\_PI\_RateLimits.m} the schedule is passed as option
+\texttt{GainScheduling} with the fields \texttt{PitchAngles}, \texttt{FactorP},
+\texttt{FactorI} and (optional) \texttt{FactorTEF}.
+
+\paragraph{Verification of the implementation.} Three short simulations (120\,s) were compared
+bit by bit (\texttt{isequaln}): with factor one the modified model gives exactly the results of
+the model before the change; with $\texttt{FactorTEF} = 0$ the results equal the IPC without
+TEF; with $\texttt{FactorTEF} = 0.5$ they equal a run with half the TEF gain.
+
+\section{Comparison of IPC and AALC}
+\label{sec:cmp}
+
+Four controllers are compared on all three datasets for 12--25\,m/s:
+\begin{itemize}
+  \item \textbf{PI-IPC fixed}: $(\KPI, \KII) = (1.020, 0.469)$, the 18\,m/s optimum at all wind speeds;
+  \item \textbf{PI-IPC scheduled}: $(1.020, 0.469)$ at 18\,m/s, $(1.020, 0.0034)$ at 25\,m/s;
+  \item \textbf{P-IPC fixed}: $(0.706, 0.0014)$;
+  \item \textbf{AALC scheduled}: $(\KPI, \KII, \KPT) = (0.005, 0.742, 0.941)$ at 18\,m/s,
+        $(0.105, 0.130, 0.370)$ at 25\,m/s.
+\end{itemize}
+The schedules use the same breakpoints. Tables~\ref{tab:cmp1625}--\ref{tab:cmp25} give the
+criteria as ratios to the CPC only (values below one are reductions). $C_{\bar P}$ is
+$1.00$ for all controllers and is omitted.
+
+\input{tab_cmp_16_25.tex}
+\input{tab_cmp_12_25.tex}
+\input{tab_cmp_18.tex}
+\input{tab_cmp_25.tex}
+
+\input{discussion.tex}
+
+\section*{Files}
+\begin{itemize}
+  \item Wind datasets: \texttt{generateWindDatasets.m}, \texttt{plotWindDatasets.m},
+        \texttt{WindData/Eigene\_Wind\_Dateien/NewSeeds\_*} and \texttt{Seeds.csv}.
+  \item Grid searches: \texttt{runIPC\_GridSearch.m}, \texttt{runAALC\_GridSearch.m};
+        results \texttt{Post\_processing/IPCgrid\_*}, \texttt{AALCgrid\_*},
+        \texttt{AALCgrid\_All.csv}.
+  \item Optimizations: \texttt{runIPC\_OptimizeNewSeeds.m}, \texttt{runAALC\_OptimizeNewSeeds.m};
+        results \texttt{IPCopt\_*}, \texttt{AALCopt\_*}, \texttt{AALC\_GS\_Gains.mat},
+        \texttt{IPC\_GS\_Gains.mat}.
+  \item Verification: \texttt{runIPC\_EvalNewSets.m}, \texttt{makeIPC\_SummaryNewSets.m};
+        results \texttt{IPCeval\_KP1.020\_KI0.469\_TS}, \texttt{IPCeval\_KP0.706\_KI0.0014\_TS},
+        \texttt{IPCeval\_IPC\_GS}, \texttt{IPCeval\_AALC\_GS}.
+\end{itemize}
+
+\end{document}

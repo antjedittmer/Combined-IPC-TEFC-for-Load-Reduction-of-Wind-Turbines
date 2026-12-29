@@ -1,0 +1,70 @@
+\subsection{Discussion}
+
+\paragraph{Blade loads.} The scheduled AALC reaches the blade load reduction of the fixed
+PI-IPC: over 16--25\,m/s $C_{\text{DEL},b} = 0.73$--$0.79$, i.e.\ 21--27\,\% reduction, on all
+three datasets. The scheduled PI-IPC loses 1--2 percentage points against the fixed PI-IPC,
+because the schedule lowers $\KII$ towards 25\,m/s (at 25\,m/s up to 6 points on verification
+set~2). The proportional IPC reduces the blade loads by only 11--14\,\%. The ranking is the same
+on the optimization and on the verification sets, so the tuning does not overfit the wind
+realization of the optimization set; with the lower turbulence of class B (verification set~2)
+all controllers achieve larger relative reductions.
+
+\paragraph{Tower base.} All controllers stay within $\pm 1$\,\% of the baseline. The fixed
+PI-IPC increases the tower base DEL at 25\,m/s by 0.6--1.1\,\%; gain scheduling removes most of
+this increase: at 25\,m/s the scheduled PI-IPC is at $+0.7$\,\% on the optimization set and
+at $0.0$\,\% on both verification sets, the AALC at $0.0$\,\% on the optimization set and
+verification set~1 and at $+0.9$\,\% on verification set~2. Only the P-IPC reduces the tower base load
+consistently, by up to 1\,\%. The design target of $-0.5$\,\% for the AALC is met at 18\,m/s on
+the optimization set with the fixed 18\,m/s gains, but not over the wind speed range of the
+scheduled controller, where the 25\,m/s gains could not satisfy the constraint.
+
+\paragraph{Tower top.} The AALC gives the largest tower top reduction, 7--9\,\% over
+16--25\,m/s (9--10\,\% over 12--25\,m/s) compared with 5--6\,\% for the PI-IPC. This is the contribution of the flaps, which
+was also visible in the AALC grids.
+
+\paragraph{Pitch actuator.} The AALC needs clearly less pitch actuator power than the PI-IPC
+for the same blade load reduction: $C_\text{Act} = 3.7$--$4.2$ over 16--25\,m/s compared with
+5.2--5.6 for the fixed and 5.0--5.3 for the scheduled PI-IPC, i.e.\ 20--30\,\% less. With the
+flaps, the optimizer practically removed the proportional IPC part ($\KPI = 0.005$ instead of
+1.02 at 18\,m/s and 0.105 at 25\,m/s) and kept the blade load reduction with the integral part
+($\KII = 0.74$ instead of 0.47 at 18\,m/s) and the flaps. In the grids, $C_\text{Act}$ depends
+almost only on the IPC gains, so the flaps reduce the loads without additional pitch activity.
+Note that the
+AALC was optimized with the constraint $C_\text{Act} \le 5$, the PI-IPC without it; the PI-IPC
+exceeds this value at most wind speeds.
+
+\paragraph{Power.} The mean power is unchanged by all controllers ($C_{\bar P} = 1.00$). The
+power fluctuation increases by up to 6\,\% for the PI-IPC and the AALC on the optimization set
+over 12--25\,m/s and by at most 3\,\% on the verification sets. The increase comes from the
+wind speeds just above rated: at 14\,m/s on the optimization set $C_{\delta P}$ is 1.19 for the
+fixed PI-IPC and 1.23 for the AALC, above 18\,m/s it is below 1.03.
+
+\paragraph{Effect of the gain scheduling.} For the PI-IPC the schedule only changes $\KII$
+(from 0.47 to 0.003; $\KPI$ is 1.02 at both design points). It reduces the tower base increase
+and the actuator power at high wind speeds (25\,m/s: $C_\text{Act}$ 5.3--5.8 instead of
+5.6--6.4) at the cost of a small loss in blade load reduction. The scheduled PI-IPC remains
+at or above the actuator limit of the AALC design ($C_\text{Act} = 5.0$--$5.3$ over 16--25\,m/s). The advantage of the AALC over the PI-IPC is
+therefore not a result of the scheduling but of the flaps.
+
+\paragraph{Summary.}
+\begin{itemize}
+  \item The AALC achieves the blade load reduction of the PI-IPC (21--27\,\%) with 20--30\,\% less
+        pitch actuator power and an additional tower top reduction of 7--10\,\%, while the tower
+        base load remains practically unchanged.
+  \item The P-IPC is the only controller that reduces the tower base load, but with roughly half
+        the blade load reduction.
+  \item Gain scheduling over the collective pitch angle removes most of the tower base
+        increase of the integral IPC at high wind speeds for both the PI-IPC and the AALC.
+\end{itemize}
+
+\paragraph{Limitations and open points.}
+\begin{itemize}
+  \item One wind realization per wind speed and dataset (600\,s evaluation window); the
+        differences in the tower base DEL ($< 1$\,\%) are of the order of the variation between
+        the datasets.
+  \item The tower base constraint at 25\,m/s could not be met by the AALC with the current
+        controller structure ($\KPT$ only). A derivative TEF part, a tower-specific weighting or
+        a larger proportional IPC gain at high wind speeds could be investigated.
+  \item The colour scales of the grid figures are dominated by the unstable cells
+        ($\KPT \ge 1.2$--$1.5$); for a publication they should be clipped.
+\end{itemize}
