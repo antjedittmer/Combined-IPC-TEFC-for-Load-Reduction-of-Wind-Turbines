@@ -1,0 +1,25 @@
+\begin{table}[H]
+  \centering
+  \caption{Comparison of IPC and AALC, 25\,m/s. Ratios to the CPC only; best value of each dataset in bold.}
+  \label{tab:cmp25}
+  \begin{tabular}{@{}llccccc@{}}
+    \toprule
+    Dataset & Controller & $C_{\text{DEL},b}$ & $C_{\text{DEL},t,\text{Base}}$ & $C_{\text{DEL},t,\text{Top}}$ & $C_{\delta P}$ & $C_{\text{Act}}$ \\
+    \midrule
+    \multirow{4}{*}{Optimization set (A)} & PI-IPC fixed & \textbf{0.77} & 1.011 & 1.01 & 1.02 & 6.21 \\
+     & PI-IPC sched. & 0.79 & 1.007 & 0.98 & 1.02 & 5.75 \\
+     & P-IPC fixed & 0.86 & \textbf{1.000} & \textbf{0.95} & \textbf{1.00} & \textbf{3.41} \\
+     & AALC sched. & 0.78 & \textbf{1.000} & \textbf{0.95} & 1.01 & 4.11 \\
+    \midrule
+    \multirow{4}{*}{Verification set 1 (A)} & PI-IPC fixed & \textbf{0.79} & 1.006 & 0.98 & \textbf{1.00} & 5.63 \\
+     & PI-IPC sched. & 0.81 & 1.000 & 0.95 & \textbf{1.00} & 5.29 \\
+     & P-IPC fixed & 0.86 & \textbf{0.999} & 0.94 & \textbf{1.00} & \textbf{3.16} \\
+     & AALC sched. & \textbf{0.79} & \textbf{0.999} & \textbf{0.93} & \textbf{1.00} & 3.55 \\
+    \midrule
+    \multirow{4}{*}{Verification set 2 (B)} & PI-IPC fixed & \textbf{0.68} & 1.008 & 0.98 & 1.01 & 6.38 \\
+     & PI-IPC sched. & 0.74 & 1.000 & \textbf{0.95} & 1.01 & 5.58 \\
+     & P-IPC fixed & 0.83 & \textbf{0.998} & \textbf{0.95} & \textbf{1.00} & \textbf{3.43} \\
+     & AALC sched. & 0.71 & 1.009 & \textbf{0.95} & 1.01 & 4.62 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
