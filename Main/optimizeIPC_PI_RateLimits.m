@@ -51,6 +51,8 @@ function Results = optimizeIPC_PI_RateLimits(opts)
 %     moment input, not gain scheduled), TEF off
 %   - "IPC_TEF_KP": [K_P, K_I] of the IPC and K_P of the TEF controller
 %     together (TEF K_D = 0)
+%   - "TWR_DAMP": K_T (rad/(m/s)) of the tower damping through the collective
+%     pitch, IPC and TEF off
 %   The TEF K_I is opts.TEF_K_I (default 0) except for "TEF_KPKI". The
 %   baseline is always IPC and TEF off, so the costs of all variants are
 %   comparable.
@@ -61,6 +63,12 @@ function Results = optimizeIPC_PI_RateLimits(opts)
 %   (factors for K_P and K_I, clipped outside the breakpoints) and optionally
 %   FactorTEF (factor for the TEF K_P on the same breakpoints). Default []:
 %   no scheduling (factor 1), i.e. the model behaves as without it.
+%
+%   Filters at the first tower fore-aft mode (0.32 Hz, parameters in the
+%   variable TwrFilter of the model workspace, both off by default):
+%   opts.TowerDampGain is the fixed K_T for all other Vars, opts.TowerNotch =
+%   true adds a notch filter to the tilt and yaw outputs of the IPC. Both are
+%   not used in the baseline.
 %
 %   Start from the Main folder, e.g.
 %       Results = optimizeIPC_PI_RateLimits;
@@ -103,6 +111,8 @@ def.TowerTopConstraint = false;                                            % fmi
 def.ConstraintTol = 1e-3;                                                  % fmincon: constraint tolerance (relative DEL change)
 def.TowerConstraintExp = 3;                                                % fmincon: Woehler exponent of the tower constraints (3: cost window, 4: evaluation DELs, needs EvalDEL)
 def.ActMax        = Inf;                                                   % fmincon: max. actuator power ratio C_Act (needs EvalDEL; Inf = no constraint)
+def.TowerDampGain = 0;                                                     % rad/(m/s), tower damping gain K_T (Control.ForeAft.Gain), not for the baseline
+def.TowerNotch    = false;                                                 % notch filter at the tower mode in the tilt/yaw outputs of the IPC
 fn = fieldnames(def);
 for k = 1:numel(fn)
     if ~isfield(opts, fn{k}), opts.(fn{k}) = def.(fn{k}); end
@@ -419,6 +429,14 @@ save(fullfile(opts.ResultsFolder, 'Results.mat'), 'Results', 'Summary', 'opts');
             row.TEF_K_I = g.tef(2);
             row.TEF_K_D = g.tef(3);
         end
+        if opts.Vars == "TWR_DAMP" || g.twr ~= 0 || g.notch
+            row.K_T = g.twr;
+            row.TowerNotch = g.notch;
+            for q = ["StdSpeed", "StdPower", "StdTwrAcc"]                  % relative to the baseline (last wind file)
+                if res.ok, row.("Rel" + q) = res.(q)/base{sd}.(q) - 1; else, row.("Rel" + q) = NaN; end
+            end
+            if res.ok, row.MaxRate = res.MaxRate; else, row.MaxRate = NaN; end
+        end
         if nSeeds > 1
             for sd = 1:nSeeds
                 row.(sprintf('Cost_seed%d', sd)) = Js(sd);
@@ -427,6 +445,7 @@ save(fullfile(opts.ResultsFolder, 'Results.mat'), 'Results', 'Summary', 'opts');
         end
         History = [History; row];
         fprintf('  K_P = %9.5f, K_I = %9.5f', g.ipc(1), g.ipc(2));
+        if g.twr ~= 0 || opts.Vars == "TWR_DAMP", fprintf(', K_T = %9.5f', g.twr); end
         if numel(g.ipc) > 2, fprintf(', K_D = %9.5f', g.ipc(3)); end
         if g.tefOn, fprintf(', TEF K_P = %9.5f, K_I = %9.6f, K_D = %9.6f', g.tef(1), g.tef(2), g.tef(3)); end
         fprintf(' -> J = %+.5f, tower %+.2f %%', J, 100*relx.TwrBsMyt);
@@ -459,9 +478,13 @@ switch opts.Vars
         g = struct('ipcOn', 1, 'ipc', x(1:3), 'tefOn', 0, 'tef', [0 0 0]);
     case "IPC_TEF_KP"
         g = struct('ipcOn', 1, 'ipc', x(1:2), 'tefOn', 1, 'tef', [x(3), opts.TEF_K_I, 0]);
+    case "TWR_DAMP"
+        g = struct('ipcOn', 0, 'ipc', [0 0], 'tefOn', 0, 'tef', [0 0 0], 'twr', x(1));
     otherwise
         error('Unknown opts.Vars "%s".', opts.Vars);
 end
+if ~isfield(g, 'twr'), g.twr = opts.TowerDampGain; end
+g.notch = opts.TowerNotch;
 end
 
 function res = simulateIPC(mdl, SimConfig, g, opts)
@@ -476,6 +499,14 @@ SimConfig.controller.TEF.K_P = g.tef(1);
 SimConfig.controller.TEF.K_I = g.tef(2);
 SimConfig.controller.TEF.K_D = g.tef(3);
 assignin('base', 'SimConfig', SimConfig);
+if ~isfield(g, 'twr'), g.twr = 0; g.notch = false; end                     % baseline: tower filters off
+Control = evalin('base', 'Control');
+Control.ForeAft.Gain = g.twr;
+assignin('base', 'Control', Control);
+mws = get_param(mdl, 'ModelWorkspace');
+TwrFilter = getVariable(mws, 'TwrFilter');
+TwrFilter.NotchOn = double(g.notch);
+assignin(mws, 'TwrFilter', TwrFilter);
 
 res.ok  = false;
 res.msg = '';
@@ -556,7 +587,10 @@ res.MaxRateFAST = max(abs(pitchRate), [], 'all');                         % from
 power        = ch("GenPwr");
 genSpeed     = ch("GenSpeed");
 res.Power    = mean(power(idx));                                           % kW
+res.StdPower = std(power(idx));                                            % kW
 res.StdSpeed = std(genSpeed(idx));                                         % rpm
+twrAcc       = ch("NcIMUTAxs");
+res.StdTwrAcc = std(twrAcc(idx));                                          % m/s^2, nacelle fore-aft acceleration
 pitch1 = ch("BldPitch1");
 res.MeanPitch = mean(pitch1(idx));                                         % deg, blade 1, evaluation window
 res.x        = g;
