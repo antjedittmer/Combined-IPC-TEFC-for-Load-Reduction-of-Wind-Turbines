@@ -53,6 +53,8 @@ function Results = optimizeIPC_PI_RateLimits(opts)
 %     together (TEF K_D = 0)
 %   - "TWR_DAMP": K_T (rad/(m/s)) of the tower damping through the collective
 %     pitch, IPC and TEF off
+%   - "AZ_OFFSET": azimuth offsets [IPC, TEF] in deg (see opts.AzimuthOffset)
+%     with the fixed gains opts.IPCGains and opts.TEFGain (0: TEF off)
 %   The TEF K_I is opts.TEF_K_I (default 0) except for "TEF_KPKI". The
 %   baseline is always IPC and TEF off, so the costs of all variants are
 %   comparable.
@@ -69,6 +71,11 @@ function Results = optimizeIPC_PI_RateLimits(opts)
 %   opts.TowerDampGain is the fixed K_T for all other Vars, opts.TowerNotch =
 %   true adds a notch filter to the tilt and yaw outputs of the IPC. Both are
 %   not used in the baseline.
+%
+%   opts.AzimuthOffset = [IPC, TEF] (deg, default [0 0]) is added to the azimuth
+%   in the back-transformations (tilt/yaw -> blades) only, to compensate for the
+%   tilt/yaw coupling (see analyzeCoupling). The blocks are added in memory and
+%   only if an offset is used.
 %
 %   Start from the Main folder, e.g.
 %       Results = optimizeIPC_PI_RateLimits;
@@ -113,6 +120,8 @@ def.TowerConstraintExp = 3;                                                % fmi
 def.ActMax        = Inf;                                                   % fmincon: max. actuator power ratio C_Act (needs EvalDEL; Inf = no constraint)
 def.TowerDampGain = 0;                                                     % rad/(m/s), tower damping gain K_T (Control.ForeAft.Gain), not for the baseline
 def.TowerNotch    = false;                                                 % notch filter at the tower mode in the tilt/yaw outputs of the IPC
+def.AzimuthOffset = [0 0];                                                 % deg, azimuth offsets of the back-transformations [IPC, TEF]
+def.TEFGain       = 0;                                                     % AZ_OFFSET: fixed TEF K_P (0: TEF off)
 fn = fieldnames(def);
 for k = 1:numel(fn)
     if ~isfield(opts, fn{k}), opts.(fn{k}) = def.(fn{k}); end
@@ -202,6 +211,11 @@ ControlDefault = evalin('base', 'Control');
 load_system(SimulinkFilePath);
 closeMdl = onCleanup(@() close_system(mdl, 0));
 actuators = {'Aktuatormodel für den Pitchaktuator1', 'Aktuatormodel für den Pitchaktuator2'};
+
+if opts.Vars == "AZ_OFFSET" || any(opts.AzimuthOffset ~= 0)
+    addAzimuthOffset([mdl '/Individual Pitch Controller'], 'AzimuthOffsetDeg(1)');
+    addAzimuthOffset([mdl '/TEF_Regler'], 'AzimuthOffsetDeg(2)');
+end
 
 %% Loop over rate limits
 Results = struct([]);
@@ -429,6 +443,10 @@ save(fullfile(opts.ResultsFolder, 'Results.mat'), 'Results', 'Summary', 'opts');
             row.TEF_K_I = g.tef(2);
             row.TEF_K_D = g.tef(3);
         end
+        if opts.Vars == "AZ_OFFSET" || any(g.az ~= 0)
+            row.AzOffsetIPC = g.az(1);
+            row.AzOffsetTEF = g.az(2);
+        end
         if opts.Vars == "TWR_DAMP" || g.twr ~= 0 || g.notch
             row.K_T = g.twr;
             row.TowerNotch = g.notch;
@@ -445,6 +463,7 @@ save(fullfile(opts.ResultsFolder, 'Results.mat'), 'Results', 'Summary', 'opts');
         end
         History = [History; row];
         fprintf('  K_P = %9.5f, K_I = %9.5f', g.ipc(1), g.ipc(2));
+        if any(g.az ~= 0), fprintf(', offsets %g/%g deg', g.az); end
         if g.twr ~= 0 || opts.Vars == "TWR_DAMP", fprintf(', K_T = %9.5f', g.twr); end
         if numel(g.ipc) > 2, fprintf(', K_D = %9.5f', g.ipc(3)); end
         if g.tefOn, fprintf(', TEF K_P = %9.5f, K_I = %9.6f, K_D = %9.6f', g.tef(1), g.tef(2), g.tef(3)); end
@@ -454,6 +473,22 @@ save(fullfile(opts.ResultsFolder, 'Results.mat'), 'Results', 'Summary', 'opts');
         fprintf('\n');
         cache(key) = {J, relx};
     end
+end
+
+function addAzimuthOffset(sys, value)
+% Add an azimuth offset (deg, base workspace variable) to the back-transformation
+dst = get_param([sys '/Coleman Transformation1'], 'PortHandles');
+l = get_param(dst.Inport(4), 'Line');
+src = get_param(l, 'SrcPortHandle');
+delete_line(sys, src, dst.Inport(4));
+load_system('simulink');
+add_block('simulink/Sources/Constant', [sys '/Azimuth offset'], 'Value', [value '*pi/180']);
+add_block('simulink/Math Operations/Add', [sys '/Azimuth with offset'], 'Inputs', '++');
+c = get_param([sys '/Azimuth offset'], 'PortHandles');
+a = get_param([sys '/Azimuth with offset'], 'PortHandles');
+add_line(sys, src, a.Inport(1));
+add_line(sys, c.Outport(1), a.Inport(2));
+add_line(sys, a.Outport(1), dst.Inport(4));
 end
 
 function kd = ipcKD(g)
@@ -480,9 +515,13 @@ switch opts.Vars
         g = struct('ipcOn', 1, 'ipc', x(1:2), 'tefOn', 1, 'tef', [x(3), opts.TEF_K_I, 0]);
     case "TWR_DAMP"
         g = struct('ipcOn', 0, 'ipc', [0 0], 'tefOn', 0, 'tef', [0 0 0], 'twr', x(1));
+    case "AZ_OFFSET"
+        g = struct('ipcOn', 1, 'ipc', opts.IPCGains, 'tefOn', double(opts.TEFGain ~= 0), ...
+            'tef', [opts.TEFGain, opts.TEF_K_I, 0], 'az', x(1:2));
     otherwise
         error('Unknown opts.Vars "%s".', opts.Vars);
 end
+if ~isfield(g, 'az'), g.az = opts.AzimuthOffset; end
 if ~isfield(g, 'twr'), g.twr = opts.TowerDampGain; end
 g.notch = opts.TowerNotch;
 end
@@ -502,6 +541,8 @@ assignin('base', 'SimConfig', SimConfig);
 if ~isfield(g, 'twr'), g.twr = 0; g.notch = false; end                     % baseline: tower filters off
 Control = evalin('base', 'Control');
 Control.ForeAft.Gain = g.twr;
+if ~isfield(g, 'az'), g.az = [0 0]; end                                   % baseline: IPC and TEF off, offset without effect
+assignin('base', 'AzimuthOffsetDeg', g.az);
 assignin('base', 'Control', Control);
 mws = get_param(mdl, 'ModelWorkspace');
 TwrFilter = getVariable(mws, 'TwrFilter');
